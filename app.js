@@ -224,7 +224,7 @@
   const GKEY = 'gemini_key';
   // Kunci boleh dihantar sekali melalui link: .../#kunci=XXXX
   (function () {
-    const m = location.hash.match(/kunci=([A-Za-z0-9_\-]+)/);
+    const m = location.hash.match(/kunci=([A-Za-z0-9_.\-]+)/);
     if (m) { localStorage.setItem(GKEY, m[1]); localStorage.removeItem('gemini_model'); history.replaceState(null, '', location.pathname); }
   })();
   const kunci = () => localStorage.getItem(GKEY) || '';
@@ -251,13 +251,15 @@
     const r = await fetch(API + 'models?pageSize=200', { headers: { 'x-goog-api-key': kunci() } });
     const j = await r.json();
     if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
-    const calon = (j.models || [])
+    const semua = (j.models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map(m => m.name.replace('models/', ''))
-      .filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n));
-    const ver = n => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)[1]);
-    calon.sort((a, b) => ver(b) - ver(a));
-    const m = calon[0] || 'gemini-2.5-flash';
+      .filter(n => /^gemini/.test(n) && !/tts|image|embed|live|audio|robotics|computer|learnlm|gemma|nano/i.test(n));
+    const ver = n => { const v = n.match(/gemini-(\d+(?:\.\d+)?)/); return v ? parseFloat(v[1]) : 0; };
+    const skor = n => (/^gemini-\d+(\.\d+)?-flash$/.test(n) ? 3 : /flash/.test(n) && !/lite|preview|exp/.test(n) ? 2 : /flash/.test(n) ? 1 : 0);
+    semua.sort((a, b) => skor(b) - skor(a) || ver(b) - ver(a));
+    localStorage.setItem('gemini_calon', JSON.stringify(semua.slice(0, 6)));
+    const m = semua[0] || 'gemini-2.5-flash';
     localStorage.setItem('gemini_model', m);
     return m;
   }
@@ -281,24 +283,34 @@ Kembalikan JSON sahaja: {"jawi": "...", "rumi": "..."}. Guna \n untuk baris baha
   async function bacaPintar() {
     $('statusTeks').textContent = 'Sedang membaca dengan Mod Pintar…';
     $('bar').removeAttribute('value');
-    const model = await pilihModel();
-    const r = await fetch(API + 'models/' + model + ':generateContent', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': kunci() },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: ARAHAN }, { inline_data: { mime_type: 'image/jpeg', data: imejJPEG() } }] }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json' }
-      })
-    });
-    const j = await r.json();
-    if (!r.ok) {
-      if (r.status === 404) localStorage.removeItem('gemini_model');
-      throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+    const gambarB64 = imejJPEG();
+    let model = await pilihModel();
+    const dicuba = new Set();
+    for (;;) {
+      dicuba.add(model);
+      const r = await fetch(API + 'models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': kunci() },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: ARAHAN }, { inline_data: { mime_type: 'image/jpeg', data: gambarB64 } }] }],
+          generationConfig: { temperature: 0, responseMimeType: 'application/json' }
+        })
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        // Model tiada / tidak disokong: cuba model lain
+        if (r.status === 404 || (r.status === 400 && /model|not supported|not found/i.test((j.error && j.error.message) || ''))) {
+          const calon = JSON.parse(localStorage.getItem('gemini_calon') || '[]').filter(x => !dicuba.has(x));
+          if (calon.length) { model = calon[0]; localStorage.setItem('gemini_model', model); continue; }
+          localStorage.removeItem('gemini_model');
+        }
+        throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+      }
+      const t = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+      const raw = t.filter(x => !x.thought).map(x => x.text || '').join('');
+      const o = JSON.parse(raw.replace(/^\s*```(json)?/, '').replace(/```\s*$/, '').trim());
+      return { jawi: (o.jawi || '').trim(), rumi: (o.rumi || '').trim() };
     }
-    const t = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-    const raw = t.map(x => x.text || '').join('');
-    const o = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim());
-    return { jawi: (o.jawi || '').trim(), rumi: (o.rumi || '').trim() };
   }
 
   function paparTeksBiasa(el, teks) {
