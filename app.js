@@ -229,7 +229,7 @@
       await kamusJanji;
       const w = await dapatPekerja();
       const { data } = await w.recognize(imejOCR());
-      const teks = (data.text || '').split('\n').map(s => s.trim()).filter(Boolean).join('\n');
+      const teks = Translit.bersihOCR(data.text || '');
       if (!teks) { alert('Tiada tulisan dijumpai. Cuba ambil gambar lebih dekat dan terang.'); return; }
       $('jawiOCR').value = teks;
       tunjukHasil(teks);

@@ -4,7 +4,27 @@
 
   let J2R = {}, R2J = {}, LOOSE = {}, LOOSEK = {}, RANK = {}, BYLEN = [];
 
-  const CANON = { 'ک': 'ك', 'ی': 'ي', 'ى': 'ي', 'ݢ': 'ڬ', 'گ': 'ڬ', 'ڨ': 'ڤ', 'ڦ': 'ڤ', 'ۃ': 'ة', 'ې': 'ي', 'ێ': 'ي', 'ہ': 'ه', 'ھ': 'ه' };
+  const CANON = { 'ک': 'ك', 'ی': 'ي', 'ى': 'ي', 'ݢ': 'ڬ', 'گ': 'ڬ', 'ڨ': 'ڤ', 'ڦ': 'ڤ', 'ۃ': 'ة', 'ې': 'ي', 'ێ': 'ي', 'ہ': 'ه', 'ھ': 'ه',
+    'ٹ': 'ث', 'ډ': 'د', 'ڈ': 'د', 'ڼ': 'ن', 'ۆ': 'و', 'ۇ': 'و', 'ۈ': 'و', 'ښ': 'س', 'ٱ': 'ا', 'ړ': 'ر', 'ڕ': 'ر', 'ټ': 'ت', 'ڵ': 'ل' };
+
+  // Ejaan Jawi lama (kitab) dan ungkapan Arab yang biasa
+  const LAMA = {
+    'برغسياف': 'barangsiapa', 'برڠسياڤ': 'barangsiapa', 'نسچاي': 'niscaya', 'نسچايا': 'niscaya',
+    'ارتيث': 'ertinya', 'ارتيڽ': 'ertinya', 'سبد': 'sabda', 'لاك': 'lagi', 'لاڬ': 'lagi', 'مك': 'maka',
+    'سؤله': 'seolah', 'سءوله': 'seolah', 'سولهسوله': 'seolah-olah', 'سكال': 'sekali', 'سكالي': 'sekali',
+    'سفرتي': 'seperti', 'سفرت': 'seperti', 'سڤرت': 'seperti', 'سفرتيكان': 'sepertiga', 'سفرتيڬ': 'sepertiga',
+    'تمفت': 'tempat', 'يغ': 'yang', 'ددالم': 'di dalam', 'كدفد': 'kepada', 'كفد': 'kepada', 'درفد': 'daripada',
+    'فد': 'pada', 'اكندي': 'akan dia', 'فدكتيك': 'pada ketika', 'فهلا': 'pahala', 'سكلين': 'sekalian', 'سكليان': 'sekalian',
+    'ممبري': 'memberi', 'منفعة': 'manfaat', 'منفعه': 'manfaat', 'تعالي': "Ta'ala", 'اوله': 'oleh', 'تياد': 'tiada',
+    'اداڤون': 'adapun', 'ادافون': 'adapun', 'برمول': 'bermula', 'شهدان': 'syahadan', 'سفاي': 'supaya', 'سڤاي': 'supaya',
+    'دغن': 'dengan', 'كات': 'kata', 'ايت': 'itu', 'اين': 'ini', 'سبدانبي': 'sabda Nabi', 'انبي': 'Nabi', 'نبي': 'Nabi',
+    'صلي': 'salla', 'عليه': "'alaihi", 'وسلم': 'wasallam', 'رضي': 'radiya', 'عنه': "'anhu",
+    'قل': 'qul', 'هو': 'huwa', 'هوالله': 'huwallahu', 'احد': 'ahad', 'قران': "Qur'an", 'القران': "al-Qur'an",
+    'فردوس': 'Firdaus', 'شرك': 'syurga', 'شرڬ': 'syurga', 'سوركا': 'syurga', 'ممباچ': 'membaca', 'مباچ': 'membaca',
+    'ماسق': 'masuk', 'رومه': 'rumah', 'تيك': 'tiga', 'تيڬ': 'tiga', 'دوا': 'dua', 'مراة': 'kali', 'سراتس': 'seratus',
+    'دسورتكن': 'disuratkan', 'دسوراتكن': 'disuratkan', 'لفس': 'lepas', 'اف': 'api', 'ناراك': 'neraka', 'نارك': 'neraka',
+    'دسوركن': 'disuruhkan', 'ڤكرجاءن': 'pekerjaan', 'سكمفن': 'sekampung', 'سكمفڠ': 'sekampung', 'هيلغ': 'hilang', 'كال': 'kali', 'اي': 'ia', 'ثلاث': 'tiga'
+  };
   function canon(s) {
     s = s.replace(/[\u064B-\u065F\u0670\u0640\u200c\u200d]/g, '');
     let o = '';
@@ -95,6 +115,13 @@
   }
 
   function lookJ(w) {
+    if (LAMA[w]) return LAMA[w];
+    const r = lookJ1(w);
+    if (r || w.indexOf('ث') < 0) return r;
+    // Jawi lama: ث = ny
+    return lookJ1(w.replace(/ث/g, 'ڽ'));
+  }
+  function lookJ1(w) {
     const lk = looseKey(w);
     if (J2R[w]) {
       // Jika ejaan tepat jarang digunakan tetapi ada ejaan hampir sama yang jauh lebih biasa,
@@ -165,6 +192,7 @@
     return lines.map(line => {
       const toks = line.split(/\s+/).filter(Boolean);
       return toks.map(tok => {
+        if ((tok.match(/[\u064B-\u0652]/g) || []).length >= 2) return { jawi: tok, rumi: tok, known: true, word: false, arab: true };
         const m = tok.replace(/\u06D4$/, '.').match(/^([^\u0621-\u06FF]*)([\u0621-\u06FF](?:.*[\u0621-\u06FF])?)([^\u0621-\u06FF]*)$/);
         const conv = s => [...s].map(c => AR_DIG[c] || AR_PUN[c] || c).join('');
         if (m && /^[٠-٩۰-۹]+$/.test(m[2])) { const t = conv(tok); return { jawi: tok, rumi: t, known: true, word: false }; }
@@ -177,6 +205,22 @@
         return { jawi: m[2], rumi: pre + rumi + post, known: r.known, word: true };
       });
     });
+  }
+
+  // Buang "sampah" OCR: baris tanpa huruf Jawi, token Latin/nombor yang tersesat
+  function bersihOCR(text) {
+    const AR = /[\u0621-\u063A\u0641-\u064A\u0671-\u06D3]/g;
+    return text.replace(/\r/g, '').split('\n').map(line => {
+      let toks = line.replace(/[\u200e\u200f\u202a-\u202e]/g, '').split(/\s+/).filter(Boolean)
+        .filter(t => (t.match(AR) || []).length > 0)
+        .map(t => t.replace(/^[A-Za-z0-9|\\/@#*%^&_=+~`<>\[\]{}()°¥$“”"“—–-]+/, '').replace(/[A-Za-z0-9|\\/@#*%^&_=+~`<>\[\]{}()°¥$“”"—–-]+$/, ''));
+      // huruf tunggal di hujung baris biasanya bintik/garisan bingkai
+      const tunggal = t => [...t.replace(/[^\u0621-\u06FF]/g, '')].length <= 1 && !/^[دك]$/.test(t);
+      while (toks.length && tunggal(toks[0])) toks.shift();
+      while (toks.length && tunggal(toks[toks.length - 1])) toks.pop();
+      const n = toks.join('').match(AR) || [];
+      return n.length >= 4 ? toks.join(' ') : '';
+    }).filter(Boolean).join('\n');
   }
 
   function jawiToRumiText(text) {
@@ -253,7 +297,7 @@
     return rumiToJawi(text).map(l => l.map(t => t.jawi).join(' ')).join('\n');
   }
 
-  const api = { load, canon, looseKey, jawiToRumi, jawiToRumiText, rumiToJawi, rumiToJawiText, j2rWord, r2jWord };
+  const api = { load, bersihOCR, canon, looseKey, jawiToRumi, jawiToRumiText, rumiToJawi, rumiToJawiText, j2rWord, r2jWord };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Translit = api;
 })(this);

@@ -1,5 +1,5 @@
 // Simpan fail aplikasi supaya boleh digunakan tanpa internet.
-const CACHE = 'jawi-rumi-v2';
+const CACHE = 'jawi-rumi-v3';
 const FAIL = [
   './', 'index.html', 'app.js', 'translit.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png',
