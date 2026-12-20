@@ -225,7 +225,7 @@
   // Kunci boleh dihantar sekali melalui link: .../#kunci=XXXX
   (function () {
     const m = location.hash.match(/kunci=([A-Za-z0-9_.\-]+)/);
-    if (m) { localStorage.setItem(GKEY, m[1]); localStorage.removeItem('gemini_model'); history.replaceState(null, '', location.pathname); }
+    if (m) { localStorage.setItem(GKEY, m[1]); localStorage.removeItem('gemini_senarai'); history.replaceState(null, '', location.pathname); }
   })();
   const kunci = () => localStorage.getItem(GKEY) || '';
   function kemaskiniPintar() {
@@ -236,40 +236,42 @@
   $('btnSimpanKunci').onclick = async () => {
     const v = $('inKunci').value.trim();
     if (!v || v.startsWith('••')) return;
-    localStorage.setItem(GKEY, v); localStorage.removeItem('gemini_model');
+    localStorage.setItem(GKEY, v); localStorage.removeItem('gemini_senarai');
+    localStorage.removeItem('gemini_senarai');
     try { await pilihModel(); alert('Berjaya! Mod Pintar aktif.'); }
     catch (e) { localStorage.removeItem(GKEY); alert('Kunci tidak sah: ' + e.message); }
     kemaskiniPintar();
   };
-  $('btnPadamKunci').onclick = () => { localStorage.removeItem(GKEY); localStorage.removeItem('gemini_model'); kemaskiniPintar(); };
+  $('btnPadamKunci').onclick = () => { localStorage.removeItem(GKEY); localStorage.removeItem('gemini_senarai'); kemaskiniPintar(); };
   kemaskiniPintar();
 
   const API = 'https://generativelanguage.googleapis.com/v1beta/';
-  async function pilihModel() {
-    const simpan = localStorage.getItem('gemini_model');
-    if (simpan) return simpan;
-    const r = await fetch(API + 'models?pageSize=200', { headers: { 'x-goog-api-key': kunci() } });
+  // Senarai model ikut keutamaan: laju + tepat dahulu, "lite" (sangat laju, kurang tepat) sebagai sandaran
+  const DIUJI = ['gemini-3.7-flash'];
+  async function senaraiModel() {
+    const simpan = JSON.parse(localStorage.getItem('gemini_senarai') || 'null');
+    if (simpan && Date.now() - simpan.t < 86400000) return simpan.m;
+    const r = await fetch(API + 'models?pageSize=300', { headers: { 'x-goog-api-key': kunci() } });
     const j = await r.json();
     if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
-    const semua = (j.models || [])
+    const ada = (j.models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map(m => m.name.replace('models/', ''))
-      .filter(n => /^gemini/.test(n) && !/tts|image|embed|live|audio|robotics|computer|learnlm|gemma|nano/i.test(n));
+      .map(m => m.name.replace('models/', ''));
     const ver = n => { const v = n.match(/gemini-(\d+(?:\.\d+)?)/); return v ? parseFloat(v[1]) : 0; };
-    const skor = n => (/^gemini-\d+(\.\d+)?-flash$/.test(n) ? 3 : /flash/.test(n) && !/lite|preview|exp/.test(n) ? 2 : /flash/.test(n) ? 1 : 0);
-    semua.sort((a, b) => skor(b) - skor(a) || ver(b) - ver(a));
-    localStorage.setItem('gemini_calon', JSON.stringify(semua.slice(0, 6)));
-    const m = semua[0] || 'gemini-2.5-flash';
-    localStorage.setItem('gemini_model', m);
+    const flash = ada.filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n) && !DIUJI.includes(n)).sort((x, y) => ver(y) - ver(x));
+    const lite = ada.filter(n => /^gemini-\d+(\.\d+)?-flash-lite$/.test(n)).sort((x, y) => ver(y) - ver(x));
+    const m = [...DIUJI.filter(n => ada.includes(n)), ...flash.slice(0, 2), ...lite.slice(0, 2)];
+    if (!m.length) m.push(...ada.filter(n => /flash/.test(n) && !/tts|image|live|audio/.test(n)).slice(0, 3));
+    localStorage.setItem('gemini_senarai', JSON.stringify({ t: Date.now(), m }));
     return m;
   }
+  const pilihModel = async () => (await senaraiModel())[0];
 
   const ARAHAN = `Gambar ini ialah muka surat buku atau kitab bertulisan Jawi (bahasa Melayu dalam huruf Arab), mungkin ejaan Jawi lama, mungkin bercampur ayat Arab (al-Quran/hadis).
-Tugas:
-1. Baca HANYA muka surat utama (abaikan halaman sebelah yang terpotong, bingkai, hiasan).
-2. "jawi": salin tulisan itu tepat seperti dalam gambar, ikut baris.
-3. "rumi": tukarkan ke tulisan Rumi bahasa Melayu (transliterasi, BUKAN terjemahan). Ikut ejaan Rumi moden yang betul dan mudah dibaca. Untuk ayat Arab (Quran/hadis/doa), tulis bunyinya dalam Rumi di dalam kurungan siku, contoh [Qul huwallahu ahad]. Untuk "صلى الله عليه وسلم" tulis "ﷺ" sebagai "sallallahu 'alaihi wasallam". Jangan tambah penjelasan.
-Kembalikan JSON sahaja: {"jawi": "...", "rumi": "..."}. Guna \n untuk baris baharu antara perenggan.`;
+Baca HANYA muka surat utama (abaikan halaman sebelah yang terpotong, bingkai, nombor muka surat).
+Tukarkan ke tulisan Rumi bahasa Melayu (transliterasi, BUKAN terjemahan), ikut ejaan Rumi moden yang betul dan mudah dibaca.
+Untuk ayat Arab (Quran/hadis/doa), tulis bunyinya dalam Rumi di dalam kurungan siku, contoh [Qul huwallahu ahad]. "صلى الله عليه وسلم" ditulis "sallallahu 'alaihi wasallam".
+Keluarkan teks Rumi SAHAJA, dalam perenggan, tanpa tajuk atau penjelasan.`;
 
   function imejJPEG() {
     const p = pilihan || { x: 0, y: 0, w: kanvas.width, h: kanvas.height };
@@ -280,37 +282,49 @@ Kembalikan JSON sahaja: {"jawi": "...", "rumi": "..."}. Guna \n untuk baris baha
     return c.toDataURL('image/jpeg', 0.85).split(',')[1];
   }
 
-  async function bacaPintar() {
-    $('statusTeks').textContent = 'Sedang membaca dengan Mod Pintar…';
-    $('bar').removeAttribute('value');
-    const gambarB64 = imejJPEG();
-    let model = await pilihModel();
-    const dicuba = new Set();
-    for (;;) {
-      dicuba.add(model);
+  async function panggil(model, gambarB64, think, had) {
+    const gc = { temperature: 0 };
+    if (think) gc.thinkingConfig = { thinkingLevel: 'low' };
+    const ctl = new AbortController();
+    const pemasa = setTimeout(() => ctl.abort(), had);
+    try {
       const r = await fetch(API + 'models/' + model + ':generateContent', {
-        method: 'POST',
+        method: 'POST', signal: ctl.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': kunci() },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: ARAHAN }, { inline_data: { mime_type: 'image/jpeg', data: gambarB64 } }] }],
-          generationConfig: { temperature: 0, responseMimeType: 'application/json' }
-        })
+        body: JSON.stringify({ contents: [{ parts: [{ text: ARAHAN }, { inline_data: { mime_type: 'image/jpeg', data: gambarB64 } }] }], generationConfig: gc })
       });
       const j = await r.json();
-      if (!r.ok) {
-        // Model tiada / tidak disokong: cuba model lain
-        if (r.status === 404 || (r.status === 400 && /model|not supported|not found/i.test((j.error && j.error.message) || ''))) {
-          const calon = JSON.parse(localStorage.getItem('gemini_calon') || '[]').filter(x => !dicuba.has(x));
-          if (calon.length) { model = calon[0]; localStorage.setItem('gemini_model', model); continue; }
-          localStorage.removeItem('gemini_model');
+      if (!r.ok) { const e = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+      const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+      return parts.filter(x => !x.thought).map(x => x.text || '').join('').trim();
+    } finally { clearTimeout(pemasa); }
+  }
+
+  async function bacaPintar() {
+    const gambarB64 = imejJPEG();
+    const senarai = await senaraiModel();
+    const mula = Date.now();
+    const jam = setInterval(() => { $('statusTeks').textContent = 'Sedang membaca dengan Mod Pintar… ' + Math.round((Date.now() - mula) / 1000) + ' saat'; }, 500);
+    let ralat = null;
+    try {
+      for (let i = 0; i < senarai.length; i++) {
+        const model = senarai[i];
+        const akhir = i === senarai.length - 1;
+        const had = akhir ? 90000 : 30000; // jika model lambat, beralih ke model seterusnya
+        try {
+          let t;
+          try { t = await panggil(model, gambarB64, true, had); }
+          catch (e) { if (e.status === 400 && /think/i.test(e.message)) t = await panggil(model, gambarB64, false, had); else throw e; }
+          if (t) return { jawi: '', rumi: t.replace(/^```\w*\n?|```$/g, '').trim() };
+        } catch (e) {
+          ralat = e.name === 'AbortError' ? new Error('terlalu lambat') : e;
+          console.warn(model, ralat.message);
+          if (e.status === 401 || e.status === 403 || (e.status === 400 && /key/i.test(e.message))) break;
+          if (e.status === 404) localStorage.removeItem('gemini_senarai');
         }
-        throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
       }
-      const t = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-      const raw = t.filter(x => !x.thought).map(x => x.text || '').join('');
-      const o = JSON.parse(raw.replace(/^\s*```(json)?/, '').replace(/```\s*$/, '').trim());
-      return { jawi: (o.jawi || '').trim(), rumi: (o.rumi || '').trim() };
-    }
+    } finally { clearInterval(jam); }
+    throw ralat || new Error('tiada teks');
   }
 
   function paparTeksBiasa(el, teks) {
@@ -337,6 +351,7 @@ Kembalikan JSON sahaja: {"jawi": "...", "rumi": "..."}. Guna \n untuk baris baha
           const h = await bacaPintar();
           if (!h.rumi) throw new Error('tiada teks');
           $('jawiOCR').value = h.jawi;
+          $('kadHasil').querySelector('details').classList.add('tersembunyi'); $('kadHasil').querySelector('.legenda').classList.add('tersembunyi');
           paparTeksBiasa($('hasilRumi'), h.rumi);
           $('kadHasil').classList.remove('tersembunyi');
           $('kadHasil').scrollIntoView({ behavior: 'smooth' });
@@ -349,6 +364,7 @@ Kembalikan JSON sahaja: {"jawi": "...", "rumi": "..."}. Guna \n untuk baris baha
       const teks = await bacaBiasa();
       if (!teks) { alert('Tiada tulisan dijumpai. Cuba ambil gambar lebih dekat dan terang.'); return; }
       $('jawiOCR').value = teks;
+      $('kadHasil').querySelector('details').classList.remove('tersembunyi'); $('kadHasil').querySelector('.legenda').classList.remove('tersembunyi');
       tunjukHasil(teks);
     } catch (e) {
       console.error(e);
