@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jawi ⇄ Rumi</title>
+<meta name="theme-color" content="#14532d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { --hijau: #14532d; --hijau2: #166534; --krim: #fbf8f1; --kad: #fff; --teks: #1c1917; --kelabu: #6b7280; --fs: 22px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--krim); color: var(--teks); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--hijau); color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 22px; margin: 0; flex: 1; }
+  header .jw { font-family: "Noto Naskh Arabic", "Amiri", serif; font-size: 20px; opacity: .9; }
+  main { max-width: 760px; margin: 0 auto; padding: 12px 12px 80px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs button { flex: 1; padding: 14px 8px; font-size: 18px; border-radius: 12px; border: 2px solid var(--hijau); background: #fff; color: var(--hijau); font-weight: 600; }
+  .tabs button.on { background: var(--hijau); color: #fff; }
+  .kad { background: var(--kad); border-radius: 14px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 12px; }
+  .besar { display: block; width: 100%; padding: 18px; font-size: 20px; font-weight: 700; border-radius: 14px; border: none; background: var(--hijau); color: #fff; margin: 8px 0; }
+  .besar.alt { background: #fff; color: var(--hijau); border: 2px solid var(--hijau); }
+  .besar:disabled { opacity: .5; }
+  .kecil { padding: 10px 14px; font-size: 16px; border-radius: 10px; border: 1px solid #d6d3d1; background: #fff; color: var(--teks); }
+  .baris { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .nota { color: var(--kelabu); font-size: 15px; line-height: 1.5; }
+  #kanvasBalut { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; margin-top: 8px; }
+  #kanvasBalut canvas { width: 100%; display: block; border-radius: 10px; }
+  #kotak { position: absolute; border: 3px solid #f59e0b; background: rgba(245,158,11,.15); display: none; pointer-events: none; }
+  progress { width: 100%; height: 18px; }
+  .hasil { font-size: var(--fs); line-height: 1.7; white-space: normal; word-wrap: break-word; }
+  .hasil p { margin: 0 0 .5em; }
+  .hasil.jawi { font-size: calc(var(--fs) * 1.35); line-height: 2; }
+  .jawi { font-family: "Noto Naskh Arabic", "Amiri", "Scheherazade New", serif; direction: rtl; text-align: right; }
+  .w { border-radius: 4px; cursor: pointer; }
+  .w.x { border-bottom: 2px dotted #dc2626; }
+  .w.f { border-bottom: 2px dotted #d97706; }
+  .w.pilih { background: #fde68a; }
+  textarea { width: 100%; min-height: 140px; font-size: 20px; padding: 12px; border-radius: 12px; border: 1px solid #d6d3d1; font-family: inherit; }
+  textarea.jawi { font-size: 24px; line-height: 1.9; }
+  .arah { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .arah .lbl { flex: 1; text-align: center; font-weight: 700; font-size: 18px; padding: 10px; background: #ecfdf5; border-radius: 10px; color: var(--hijau); }
+  #tukarArah { font-size: 24px; padding: 8px 14px; border-radius: 50%; border: 2px solid var(--hijau); background: #fff; color: var(--hijau); }
+  #popup { position: fixed; left: 12px; right: 12px; bottom: 16px; background: #1c1917; color: #fff; border-radius: 14px; padding: 14px 16px; display: none; z-index: 20; font-size: 20px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+  #popup .jawi { font-size: 30px; display: block; }
+  #popup .tutup { float: left; background: none; border: none; color: #fff; font-size: 26px; }
+  .tersembunyi { display: none !important; }
+  details summary { font-weight: 700; font-size: 18px; cursor: pointer; padding: 4px 0; }
+  .legenda span { display: inline-block; margin-right: 12px; }
+  #pasang { background: #f59e0b; color: #1c1917; border: none; border-radius: 10px; padding: 8px 12px; font-weight: 700; font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jawi ⇄ Rumi</h1>
+  <span class="jw">جاوي</span>
+  <button id="pasang" class="tersembunyi">Pasang</button>
+</header>
+<main>
+  <div class="tabs">
+    <button id="tabGambar" class="on">📷 Gambar</button>
+    <button id="tabTaip">⌨️ Taip</button>
+  </div>
+
+  <!-- ===== GAMBAR ===== -->
+  <section id="pGambar">
+    <div class="kad">
+      <button class="besar" id="btnKamera">📷 Ambil Gambar</button>
+      <button class="besar alt" id="btnGaleri">🖼️ Pilih dari Galeri</button>
+      <input type="file" id="fKamera" accept="image/*" capture="environment" hidden>
+      <input type="file" id="fGaleri" accept="image/*" hidden>
+      <p class="nota">Tip: Ambil gambar di tempat terang, telefon lurus di atas buku, dan dekatkan pada tulisan.</p>
+    </div>
+
+    <div class="kad tersembunyi" id="kadGambar">
+      <p class="nota" style="margin-top:0">👆 Leret jari pada gambar untuk pilih bahagian tulisan sahaja (tidak wajib).</p>
+      <div class="baris">
+        <button class="kecil" id="btnPusing">↻ Pusing</button>
+        <button class="kecil" id="btnSemua">Pilih semua</button>
+      </div>
+      <div id="kanvasBalut"><canvas id="kanvas"></canvas><div id="kotak"></div></div>
+      <button class="besar" id="btnBaca">✨ Tukar ke Rumi</button>
+      <div id="kemajuan" class="tersembunyi"><p class="nota" id="statusTeks">Sedang membaca…</p><progress id="bar" max="100" value="0"></progress></div>
+    </div>
+
+    <div class="kad tersembunyi" id="kadHasil">
+      <div class="baris" style="justify-content:space-between">
+        <strong style="font-size:18px">Rumi</strong>
+        <span class="baris">
+          <button class="kecil" data-fs="-2">A−</button>
+          <button class="kecil" data-fs="2">A+</button>
+          <button class="kecil" id="btnSalinR">Salin</button>
+        </span>
+      </div>
+      <div class="hasil" id="hasilRumi"></div>
+      <p class="nota legenda"><span>👆 Tekan perkataan untuk lihat Jawi asal.</span><br>
+        <span><u style="text-decoration:none;border-bottom:2px dotted #d97706">jingga</u> = tekaan</span>
+        <span><u style="text-decoration:none;border-bottom:2px dotted #dc2626">merah</u> = tidak pasti</span></p>
+      <details>
+        <summary>Teks Jawi yang dibaca (boleh betulkan)</summary>
+        <textarea id="jawiOCR" class="jawi" dir="rtl"></textarea>
+        <button class="besar alt" id="btnTukarSemula">🔄 Tukar semula</button>
+      </details>
+    </div>
+  </section>
+
+  <!-- ===== TAIP ===== -->
+  <section id="pTaip" class="tersembunyi">
+    <div class="kad">
+      <div class="arah">
+        <div class="lbl" id="lblDari">Jawi</div>
+        <button id="tukarArah" aria-label="Tukar arah">⇄</button>
+        <div class="lbl" id="lblKe">Rumi</div>
+      </div>
+      <textarea id="input" class="jawi" dir="rtl" placeholder="Tampal atau taip tulisan Jawi di sini…"></textarea>
+      <div class="baris" style="margin-top:8px">
+        <button class="kecil" id="btnTampal">📋 Tampal</button>
+        <button class="kecil" id="btnPadam">🗑️ Padam</button>
+      </div>
+    </div>
+    <div class="kad">
+      <div class="baris" style="justify-content:space-between">
+        <strong style="font-size:18px" id="lblHasil">Rumi</strong>
+        <span class="baris">
+          <button class="kecil" data-fs="-2">A−</button>
+          <button class="kecil" data-fs="2">A+</button>
+          <button class="kecil" id="btnSalinT">Salin</button>
+        </span>
+      </div>
+      <div class="hasil" id="output"></div>
+    </div>
+  </section>
+
+  <details class="kad">
+    <summary>ℹ️ Cara guna</summary>
+    <ol class="nota">
+      <li><b>Gambar:</b> tekan "Ambil Gambar", snap muka surat buku, kemudian tekan "Tukar ke Rumi".</li>
+      <li>Kalau satu muka surat terlalu banyak tulisan, leret jari pada gambar untuk pilih satu perenggan sahaja — hasilnya lebih tepat.</li>
+      <li>Perkataan bergaris <b>merah</b> mungkin salah baca. Tekan perkataan itu untuk lihat Jawi asalnya.</li>
+      <li><b>Taip:</b> taip Rumi untuk dapat Jawi, atau tekan ⇄ untuk Jawi ke Rumi.</li>
+      <li>Untuk pasang di skrin utama: menu Chrome (⋮) → "Tambah ke skrin utama".</li>
+      <li>Selepas kali pertama, aplikasi ini boleh digunakan tanpa internet.</li>
+    </ol>
+  </details>
+  <p class="nota" id="statusKamus" style="text-align:center">Memuatkan kamus…</p>
+</main>
+
+<div id="popup"><button class="tutup" id="popTutup">×</button><span class="jawi" id="popJawi"></span><span id="popRumi"></span></div>
+
+<script src="translit.js"></script>
+<script src="tesseract.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
