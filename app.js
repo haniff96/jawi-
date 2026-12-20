@@ -129,6 +129,7 @@
       $('kadGambar').classList.remove('tersembunyi');
       $('kadHasil').classList.add('tersembunyi');
       $('kadGambar').scrollIntoView({ behavior: 'smooth' });
+      if (window.__autoBaca) window.__autoBaca();
     };
     img.onerror = () => alert('Gambar tidak dapat dibuka. Cuba gambar lain.');
     img.src = url;
@@ -219,17 +220,121 @@
     return pekerja;
   }
 
-  $('btnBaca').onclick = async () => {
+  // ---------- MOD PINTAR (Google Gemini, kunci API percuma milik pengguna) ----------
+  const GKEY = 'gemini_key';
+  // Kunci boleh dihantar sekali melalui link: .../#kunci=XXXX
+  (function () {
+    const m = location.hash.match(/kunci=([A-Za-z0-9_\-]+)/);
+    if (m) { localStorage.setItem(GKEY, m[1]); localStorage.removeItem('gemini_model'); history.replaceState(null, '', location.pathname); }
+  })();
+  const kunci = () => localStorage.getItem(GKEY) || '';
+  function kemaskiniPintar() {
+    const ada = !!kunci();
+    $('statusPintar').textContent = ada ? '✅ Mod Pintar AKTIF — gambar dibaca dengan tepat (perlu internet).' : 'Mod Pintar belum aktif — guna pembaca biasa (tanpa internet, kurang tepat).';
+    $('inKunci').value = ada ? '••••••••' + kunci().slice(-4) : '';
+  }
+  $('btnSimpanKunci').onclick = async () => {
+    const v = $('inKunci').value.trim();
+    if (!v || v.startsWith('••')) return;
+    localStorage.setItem(GKEY, v); localStorage.removeItem('gemini_model');
+    try { await pilihModel(); alert('Berjaya! Mod Pintar aktif.'); }
+    catch (e) { localStorage.removeItem(GKEY); alert('Kunci tidak sah: ' + e.message); }
+    kemaskiniPintar();
+  };
+  $('btnPadamKunci').onclick = () => { localStorage.removeItem(GKEY); localStorage.removeItem('gemini_model'); kemaskiniPintar(); };
+  kemaskiniPintar();
+
+  const API = 'https://generativelanguage.googleapis.com/v1beta/';
+  async function pilihModel() {
+    const simpan = localStorage.getItem('gemini_model');
+    if (simpan) return simpan;
+    const r = await fetch(API + 'models?pageSize=200', { headers: { 'x-goog-api-key': kunci() } });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+    const calon = (j.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/', ''))
+      .filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n));
+    const ver = n => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)[1]);
+    calon.sort((a, b) => ver(b) - ver(a));
+    const m = calon[0] || 'gemini-2.5-flash';
+    localStorage.setItem('gemini_model', m);
+    return m;
+  }
+
+  const ARAHAN = `Gambar ini ialah muka surat buku atau kitab bertulisan Jawi (bahasa Melayu dalam huruf Arab), mungkin ejaan Jawi lama, mungkin bercampur ayat Arab (al-Quran/hadis).
+Tugas:
+1. Baca HANYA muka surat utama (abaikan halaman sebelah yang terpotong, bingkai, hiasan).
+2. "jawi": salin tulisan itu tepat seperti dalam gambar, ikut baris.
+3. "rumi": tukarkan ke tulisan Rumi bahasa Melayu (transliterasi, BUKAN terjemahan). Ikut ejaan Rumi moden yang betul dan mudah dibaca. Untuk ayat Arab (Quran/hadis/doa), tulis bunyinya dalam Rumi di dalam kurungan siku, contoh [Qul huwallahu ahad]. Untuk "صلى الله عليه وسلم" tulis "ﷺ" sebagai "sallallahu 'alaihi wasallam". Jangan tambah penjelasan.
+Kembalikan JSON sahaja: {"jawi": "...", "rumi": "..."}. Guna \n untuk baris baharu antara perenggan.`;
+
+  function imejJPEG() {
+    const p = pilihan || { x: 0, y: 0, w: kanvas.width, h: kanvas.height };
+    const sk = Math.min(1, 1600 / Math.max(p.w, p.h));
+    const c = document.createElement('canvas');
+    c.width = Math.round(p.w * sk); c.height = Math.round(p.h * sk);
+    c.getContext('2d').drawImage(kanvas, p.x, p.y, p.w, p.h, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  }
+
+  async function bacaPintar() {
+    $('statusTeks').textContent = 'Sedang membaca dengan Mod Pintar…';
+    $('bar').removeAttribute('value');
+    const model = await pilihModel();
+    const r = await fetch(API + 'models/' + model + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': kunci() },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: ARAHAN }, { inline_data: { mime_type: 'image/jpeg', data: imejJPEG() } }] }],
+        generationConfig: { temperature: 0, responseMimeType: 'application/json' }
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) {
+      if (r.status === 404) localStorage.removeItem('gemini_model');
+      throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+    }
+    const t = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    const raw = t.map(x => x.text || '').join('');
+    const o = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim());
+    return { jawi: (o.jawi || '').trim(), rumi: (o.rumi || '').trim() };
+  }
+
+  function paparTeksBiasa(el, teks) {
+    el.innerHTML = ''; el.classList.remove('jawi'); el.dir = 'ltr';
+    teks.split(/\n+/).filter(s => s.trim()).forEach(l => { const p = document.createElement('p'); p.textContent = l; el.appendChild(p); });
+  }
+
+  async function bacaBiasa() {
+    await kamusJanji;
+    const w = await dapatPekerja();
+    const { data } = await w.recognize(imejOCR());
+    return Translit.bersihOCR(data.text || '');
+  }
+
+  async function mulaBaca() {
     if (!gambar) return;
     const btn = $('btnBaca');
     btn.disabled = true;
     $('kemajuan').classList.remove('tersembunyi');
     $('bar').value = 0;
     try {
-      await kamusJanji;
-      const w = await dapatPekerja();
-      const { data } = await w.recognize(imejOCR());
-      const teks = Translit.bersihOCR(data.text || '');
+      if (kunci() && navigator.onLine !== false) {
+        try {
+          const h = await bacaPintar();
+          if (!h.rumi) throw new Error('tiada teks');
+          $('jawiOCR').value = h.jawi;
+          paparTeksBiasa($('hasilRumi'), h.rumi);
+          $('kadHasil').classList.remove('tersembunyi');
+          $('kadHasil').scrollIntoView({ behavior: 'smooth' });
+          return;
+        } catch (e) {
+          console.error(e);
+          $('statusTeks').textContent = 'Mod Pintar gagal (' + e.message + '). Guna pembaca biasa…';
+        }
+      }
+      const teks = await bacaBiasa();
       if (!teks) { alert('Tiada tulisan dijumpai. Cuba ambil gambar lebih dekat dan terang.'); return; }
       $('jawiOCR').value = teks;
       tunjukHasil(teks);
@@ -239,8 +344,11 @@
     } finally {
       btn.disabled = false;
       $('kemajuan').classList.add('tersembunyi');
+      $('bar').value = 0;
     }
-  };
+  }
+  $('btnBaca').onclick = mulaBaca;
+  window.__autoBaca = () => { if (kunci()) mulaBaca(); };
   function tunjukHasil(teks) {
     papar($('hasilRumi'), Translit.jawiToRumi(teks), 'j2r');
     $('kadHasil').classList.remove('tersembunyi');

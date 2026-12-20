@@ -1,5 +1,5 @@
 // Simpan fail aplikasi supaya boleh digunakan tanpa internet.
-const CACHE = 'jawi-rumi-v3';
+const CACHE = 'jawi-rumi-v4';
 const FAIL = [
   './', 'index.html', 'app.js', 'translit.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png',
@@ -15,7 +15,7 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request).then(res => {
       if (res.ok && new URL(e.request.url).origin === location.origin) {
